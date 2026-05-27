@@ -1,0 +1,251 @@
+@page "/workspace"
+@rendermode InteractiveServer
+@inject ShareManagementService ShareManagement
+
+<PageTitle>Workspace</PageTitle>
+
+<h1>Owner and user workspace</h1>
+<p class="muted">Switch the acting user to request access, approve requests, or directly assign permissions.</p>
+
+@if (!string.IsNullOrWhiteSpace(statusMessage))
+{
+    <p class="status-message">@statusMessage</p>
+}
+
+<section class="panel">
+    <h2>Acting user</h2>
+    <label class="inline-field">
+        <span>User</span>
+        <select @bind="selectedUserId">
+            @foreach (var user in ShareManagement.Users.OrderBy(user => user.DisplayName))
+            {
+                <option value="@user.Id">@user.DisplayName (@user.Login)</option>
+            }
+        </select>
+    </label>
+</section>
+
+<div class="panel-grid">
+    <section class="panel">
+        <h2>Request access</h2>
+        @if (CurrentUser is null)
+        {
+            <p>Select a user first.</p>
+        }
+        else
+        {
+            <div class="form-grid">
+                <label>
+                    Share
+                    <select @bind="selectedShareId">
+                        <option value="">Select share</option>
+                        @foreach (var share in ShareManagement.Shares.OrderBy(share => share.Name))
+                        {
+                            <option value="@share.Id">@share.Name</option>
+                        }
+                    </select>
+                </label>
+                <label>
+                    Access level
+                    <select @bind="requestedAccessLevel">
+                        <option value="@ShareAccessLevel.Read">Read</option>
+                        <option value="@ShareAccessLevel.ReadWrite">ReadWrite</option>
+                    </select>
+                </label>
+            </div>
+            <button class="primary-action" @onclick="RequestAccess">Submit request</button>
+        }
+    </section>
+
+    <section class="panel">
+        <h2>Manage owned shares</h2>
+        @if (CurrentUser is null)
+        {
+            <p>Select a user first.</p>
+        }
+        else if (ManagedShares.Count == 0)
+        {
+            <p>No owned shares available for this user.</p>
+        }
+        else
+        {
+            @foreach (var share in ManagedShares)
+            {
+                EnsureAssignmentDefaults(share.Id);
+                <article class="nested-panel">
+                    <h3>@share.Name</h3>
+                    <p><strong>Folder:</strong> @share.FolderPath</p>
+                    <p><strong>AD groups:</strong> @string.Join(", ", share.ProvisionedGroups.Select(group => group.Name))</p>
+
+                    <div class="form-grid compact-grid">
+                        <label>
+                            User
+                            <select @bind="assignmentUserIds[share.Id]">
+                                <option value="">Select user</option>
+                                @foreach (var user in ShareManagement.Users.OrderBy(user => user.DisplayName))
+                                {
+                                    <option value="@user.Id">@user.DisplayName (@user.Login)</option>
+                                }
+                            </select>
+                        </label>
+                        <label>
+                            Access level
+                            <select @bind="assignmentLevels[share.Id]">
+                                <option value="@ShareAccessLevel.Read">Read</option>
+                                <option value="@ShareAccessLevel.ReadWrite">ReadWrite</option>
+                            </select>
+                        </label>
+                    </div>
+                    <button class="secondary-action" @onclick="() => AssignUser(share.Id)">Assign user</button>
+
+                    <h4>Pending requests</h4>
+                    @if (PendingRequestsByShare(share.Id).Count == 0)
+                    {
+                        <p>No pending requests.</p>
+                    }
+                    else
+                    {
+                        <ul class="plain-list">
+                            @foreach (var request in PendingRequestsByShare(share.Id))
+                            {
+                                <li>
+                                    @GetUserName(request.RequestedById) requested <strong>@request.RequestedLevel</strong>
+                                    <button class="secondary-action" @onclick="() => ApproveRequest(request.Id)">Approve</button>
+                                </li>
+                            }
+                        </ul>
+                    }
+
+                    <h4>Assignments</h4>
+                    <ul class="plain-list">
+                        @foreach (var assignment in share.Assignments)
+                        {
+                            <li>@GetUserName(assignment.UserId) — @assignment.AccessLevel</li>
+                        }
+                    </ul>
+                </article>
+            }
+        }
+    </section>
+</div>
+
+@code {
+    private string statusMessage = string.Empty;
+    private string? selectedUserId;
+    private string? selectedShareId;
+    private ShareAccessLevel requestedAccessLevel = ShareAccessLevel.Read;
+    private readonly Dictionary<Guid, string?> assignmentUserIds = [];
+    private readonly Dictionary<Guid, ShareAccessLevel> assignmentLevels = [];
+
+    protected override void OnInitialized()
+    {
+        selectedUserId = ShareManagement.Users.FirstOrDefault()?.Id.ToString();
+    }
+
+    private SystemUser? CurrentUser =>
+        Guid.TryParse(selectedUserId, out var userId)
+            ? ShareManagement.Users.SingleOrDefault(user => user.Id == userId)
+            : null;
+
+    private IReadOnlyList<ShareDefinition> ManagedShares =>
+        CurrentUser is null
+            ? []
+            : ShareManagement.Shares
+                .Where(share => share.OwnerId == CurrentUser.Id || CurrentUser.Roles.Contains(UserRole.Admin))
+                .OrderBy(share => share.Name)
+                .ToArray();
+
+    private void RequestAccess()
+    {
+        ExecuteAction(() =>
+        {
+            if (CurrentUser is null)
+            {
+                throw new InvalidOperationException("Select an acting user.");
+            }
+
+            if (!Guid.TryParse(selectedShareId, out var shareId))
+            {
+                throw new InvalidOperationException("Select a share.");
+            }
+
+            ShareManagement.RequestAccess(CurrentUser.Id, shareId, requestedAccessLevel);
+            statusMessage = "Access request submitted.";
+        });
+    }
+
+    private void AssignUser(Guid shareId)
+    {
+        ExecuteAction(() =>
+        {
+            if (CurrentUser is null)
+            {
+                throw new InvalidOperationException("Select an acting user.");
+            }
+
+            if (!assignmentUserIds.TryGetValue(shareId, out var userIdValue) || !Guid.TryParse(userIdValue, out var userId))
+            {
+                throw new InvalidOperationException("Select a user to assign.");
+            }
+
+            var accessLevel = assignmentLevels.TryGetValue(shareId, out var selectedLevel)
+                ? selectedLevel
+                : ShareAccessLevel.Read;
+
+            ShareManagement.AssignUserToShare(CurrentUser.Id, shareId, userId, accessLevel);
+            statusMessage = "Share assignment saved.";
+        });
+    }
+
+    private void ApproveRequest(Guid requestId)
+    {
+        ExecuteAction(() =>
+        {
+            if (CurrentUser is null)
+            {
+                throw new InvalidOperationException("Select an acting user.");
+            }
+
+            ShareManagement.ApproveRequest(CurrentUser.Id, requestId);
+            statusMessage = "Request approved.";
+        });
+    }
+
+    private void EnsureAssignmentDefaults(Guid shareId)
+    {
+        if (!assignmentUserIds.ContainsKey(shareId))
+        {
+            assignmentUserIds[shareId] = string.Empty;
+        }
+
+        if (!assignmentLevels.ContainsKey(shareId))
+        {
+            assignmentLevels[shareId] = ShareAccessLevel.Read;
+        }
+    }
+
+    private IReadOnlyList<ShareAccessRequest> PendingRequestsByShare(Guid shareId)
+    {
+        return ShareManagement.Requests
+            .Where(request => request.ShareId == shareId && request.Status == ShareAccessRequestStatus.Pending)
+            .OrderBy(request => request.RequestedAt)
+            .ToArray();
+    }
+
+    private void ExecuteAction(Action action)
+    {
+        try
+        {
+            action();
+        }
+        catch (InvalidOperationException exception)
+        {
+            statusMessage = exception.Message;
+        }
+    }
+
+    private string GetUserName(Guid userId)
+    {
+        return ShareManagement.Users.Single(user => user.Id == userId).DisplayName;
+    }
+}

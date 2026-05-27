@@ -1,0 +1,295 @@
+@page "/admin"
+@rendermode InteractiveServer
+@inject ShareManagementService ShareManagement
+
+<PageTitle>Admin</PageTitle>
+
+<h1>Admin console</h1>
+<p class="muted">Configure authentication, register repositories, and provision shares with owners.</p>
+
+@if (!string.IsNullOrWhiteSpace(statusMessage))
+{
+    <p class="status-message">@statusMessage</p>
+}
+
+<div class="panel-grid">
+    <section class="panel">
+        <h2>Authentication and AD settings</h2>
+        <div class="form-grid">
+            <label>
+                Authentication provider
+                <select @bind="settings.AuthenticationProvider">
+                    <option value="@AuthenticationProvider.LocalActiveDirectory">LocalActiveDirectory</option>
+                    <option value="@AuthenticationProvider.EntraId">EntraId</option>
+                </select>
+            </label>
+            <label>
+                AD OU
+                <input @bind="settings.ActiveDirectoryOrganizationalUnit" />
+            </label>
+            <label>
+                Read group prefix
+                <input @bind="settings.ReadGroupPrefix" />
+            </label>
+            <label>
+                Read group suffix
+                <input @bind="settings.ReadGroupSuffix" />
+            </label>
+            <label>
+                Read/Write group prefix
+                <input @bind="settings.ReadWriteGroupPrefix" />
+            </label>
+            <label>
+                Read/Write group suffix
+                <input @bind="settings.ReadWriteGroupSuffix" />
+            </label>
+        </div>
+        <button class="primary-action" @onclick="SaveSettings">Save settings</button>
+    </section>
+
+    <section class="panel">
+        <h2>Create user</h2>
+        <div class="form-grid">
+            <label>
+                Display name
+                <input @bind="newUserDisplayName" />
+            </label>
+            <label>
+                Login
+                <input @bind="newUserLogin" />
+            </label>
+        </div>
+        <div class="checkbox-row">
+            <label><input type="checkbox" @bind="newUserIsAdmin" /> Admin</label>
+            <label><input type="checkbox" @bind="newUserIsOwner" /> Owner</label>
+            <label><input type="checkbox" @bind="newUserIsStandardUser" /> User</label>
+        </div>
+        <button class="primary-action" @onclick="AddUser">Add user</button>
+
+        <h3>Users</h3>
+        <ul class="plain-list">
+            @foreach (var user in ShareManagement.Users.OrderBy(user => user.DisplayName))
+            {
+                <li><strong>@user.DisplayName</strong> (@user.Login) — @string.Join(", ", user.Roles.OrderBy(role => role))</li>
+            }
+        </ul>
+    </section>
+</div>
+
+<div class="panel-grid">
+    <section class="panel">
+        <h2>Create group</h2>
+        <div class="form-grid">
+            <label>
+                Group name
+                <input @bind="newGroupName" />
+            </label>
+        </div>
+        <button class="primary-action" @onclick="AddGroup">Add group</button>
+
+        <h3>Groups</h3>
+        <ul class="plain-list">
+            @foreach (var group in ShareManagement.Groups.OrderBy(group => group.Name))
+            {
+                <li>@group.Name</li>
+            }
+        </ul>
+    </section>
+
+    <section class="panel">
+        <h2>Add repository</h2>
+        <div class="form-grid">
+            <label>
+                Repository name
+                <input @bind="newRepositoryName" />
+            </label>
+            <label>
+                Root path
+                <input @bind="newRepositoryPath" />
+            </label>
+        </div>
+        <button class="primary-action" @onclick="AddRepository">Add repository</button>
+
+        <h3>Repositories</h3>
+        <ul class="plain-list">
+            @foreach (var repository in ShareManagement.Repositories.OrderBy(repository => repository.Name))
+            {
+                <li><strong>@repository.Name</strong> — @repository.RootPath</li>
+            }
+        </ul>
+    </section>
+</div>
+
+<section class="panel">
+    <h2>Create share</h2>
+    <div class="form-grid">
+        <label>
+            Share name
+            <input @bind="newShareName" />
+        </label>
+        <label>
+            Repository
+            <select @bind="selectedRepositoryId">
+                <option value="">Select repository</option>
+                @foreach (var repository in ShareManagement.Repositories.OrderBy(repository => repository.Name))
+                {
+                    <option value="@repository.Id">@repository.Name</option>
+                }
+            </select>
+        </label>
+        <label>
+            Owner
+            <select @bind="selectedOwnerId">
+                <option value="">Select owner</option>
+                @foreach (var user in ShareManagement.Users.OrderBy(user => user.DisplayName))
+                {
+                    <option value="@user.Id">@user.DisplayName (@user.Login)</option>
+                }
+            </select>
+        </label>
+    </div>
+    <button class="primary-action" @onclick="CreateShare">Create share</button>
+
+    <h3>Provisioned shares</h3>
+    <div class="table-wrapper">
+        <table>
+            <thead>
+                <tr>
+                    <th>Share</th>
+                    <th>Folder</th>
+                    <th>Owner</th>
+                    <th>AD groups</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var share in ShareManagement.Shares.OrderBy(share => share.Name))
+                {
+                    <tr>
+                        <td>@share.Name</td>
+                        <td>@share.FolderPath</td>
+                        <td>@GetUserName(share.OwnerId)</td>
+                        <td>@string.Join(", ", share.ProvisionedGroups.Select(group => group.Name))</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+</section>
+
+@code {
+    private string statusMessage = string.Empty;
+    private ShareManagementSettings settings = new();
+    private string newUserDisplayName = string.Empty;
+    private string newUserLogin = string.Empty;
+    private bool newUserIsAdmin;
+    private bool newUserIsOwner;
+    private bool newUserIsStandardUser = true;
+    private string newGroupName = string.Empty;
+    private string newRepositoryName = string.Empty;
+    private string newRepositoryPath = string.Empty;
+    private string newShareName = string.Empty;
+    private string? selectedRepositoryId;
+    private string? selectedOwnerId;
+
+    protected override void OnInitialized()
+    {
+        settings = ShareManagement.GetSettings();
+    }
+
+    private void SaveSettings()
+    {
+        ExecuteAction(() =>
+        {
+            settings = ShareManagement.UpdateSettings(ShareManagement.BootstrapAdminUserId, settings);
+            statusMessage = "Settings saved.";
+        });
+    }
+
+    private void AddUser()
+    {
+        ExecuteAction(() =>
+        {
+            var roles = new List<UserRole>();
+            if (newUserIsAdmin)
+            {
+                roles.Add(UserRole.Admin);
+            }
+
+            if (newUserIsOwner)
+            {
+                roles.Add(UserRole.Owner);
+            }
+
+            if (newUserIsStandardUser)
+            {
+                roles.Add(UserRole.User);
+            }
+
+            ShareManagement.AddUser(ShareManagement.BootstrapAdminUserId, newUserDisplayName, newUserLogin, roles);
+            newUserDisplayName = string.Empty;
+            newUserLogin = string.Empty;
+            newUserIsAdmin = false;
+            newUserIsOwner = false;
+            newUserIsStandardUser = true;
+            statusMessage = "User created.";
+        });
+    }
+
+    private void AddGroup()
+    {
+        ExecuteAction(() =>
+        {
+            ShareManagement.AddGroup(ShareManagement.BootstrapAdminUserId, newGroupName);
+            newGroupName = string.Empty;
+            statusMessage = "Group created.";
+        });
+    }
+
+    private void AddRepository()
+    {
+        ExecuteAction(() =>
+        {
+            ShareManagement.AddRepository(ShareManagement.BootstrapAdminUserId, newRepositoryName, newRepositoryPath);
+            newRepositoryName = string.Empty;
+            newRepositoryPath = string.Empty;
+            statusMessage = "Repository added.";
+        });
+    }
+
+    private void CreateShare()
+    {
+        ExecuteAction(() =>
+        {
+            if (!Guid.TryParse(selectedRepositoryId, out var repositoryId))
+            {
+                throw new InvalidOperationException("Select a repository.");
+            }
+
+            if (!Guid.TryParse(selectedOwnerId, out var ownerId))
+            {
+                throw new InvalidOperationException("Select an owner.");
+            }
+
+            ShareManagement.CreateShare(ShareManagement.BootstrapAdminUserId, newShareName, repositoryId, ownerId);
+            newShareName = string.Empty;
+            statusMessage = "Share created and AD groups provisioned.";
+        });
+    }
+
+    private void ExecuteAction(Action action)
+    {
+        try
+        {
+            action();
+        }
+        catch (InvalidOperationException exception)
+        {
+            statusMessage = exception.Message;
+        }
+    }
+
+    private string GetUserName(Guid userId)
+    {
+        return ShareManagement.Users.Single(user => user.Id == userId).DisplayName;
+    }
+}

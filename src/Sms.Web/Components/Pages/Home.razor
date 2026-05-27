@@ -1,0 +1,70 @@
+﻿@page "/"
+@inject IConfiguration Configuration
+@inject ShareManagementService ShareManagement
+
+<PageTitle>Share Management System</PageTitle>
+
+<section class="hero">
+    <div>
+        <p class="hero-tag">C# · Blazor · MSSQL ready</p>
+        <h1>Share Management System</h1>
+        <p>
+            Manage Windows repositories, create share folders, generate AD groups, and approve access requests with a simple
+            role-based workflow for admins, owners, and end users.
+        </p>
+    </div>
+</section>
+
+<section class="summary-grid">
+    <article class="summary-card">
+        <h2>Authentication</h2>
+        <strong>@ShareManagement.GetSettings().AuthenticationProvider</strong>
+        <p>Switch between Local AD and Entra ID from the admin configuration screen.</p>
+    </article>
+
+    <article class="summary-card">
+        <h2>Bootstrap admin</h2>
+        <strong>@BootstrapAdmin?.Login</strong>
+        <p>The local admin account is configured in appsettings and seeded automatically.</p>
+    </article>
+
+    <article class="summary-card">
+        <h2>Repositories</h2>
+        <strong>@ShareManagement.Repositories.Count</strong>
+        <p>Windows disk roots that admins can expose as managed share repositories.</p>
+    </article>
+
+    <article class="summary-card">
+        <h2>Pending requests</h2>
+        <strong>@ShareManagement.Requests.Count(request => request.Status == ShareAccessRequestStatus.Pending)</strong>
+        <p>Owners can approve pending access requests from the workspace page.</p>
+    </article>
+</section>
+
+<section class="panel-grid">
+    <article class="panel">
+        <h2>Required workflow</h2>
+        <ol>
+            <li>Admin configures authentication, AD OU, and share-group naming conventions.</li>
+            <li>Admin adds a repository and creates a share for an owner.</li>
+            <li>Share creation produces the folder path plus Read and Read/Write AD groups.</li>
+            <li>Users request access, then owners approve or directly assign permissions.</li>
+        </ol>
+    </article>
+
+    <article class="panel">
+        <h2>MSSQL target</h2>
+        <p><strong>Connection string:</strong></p>
+        <code>@Configuration.GetConnectionString("SmsDatabase")</code>
+        <p class="muted">The current sample keeps data in memory while surfacing the intended SQL Server configuration.</p>
+    </article>
+</section>
+
+@code {
+    private BootstrapAdminOptions? BootstrapAdmin { get; set; }
+
+    protected override void OnInitialized()
+    {
+        BootstrapAdmin = Configuration.GetSection(BootstrapAdminOptions.SectionName).Get<BootstrapAdminOptions>();
+    }
+}
