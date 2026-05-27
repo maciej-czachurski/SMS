@@ -11,11 +11,11 @@ This repository now contains a minimal Blazor-based Share Management System prot
 ## Run
 
 ```bash
-dotnet run --project /tmp/workspace/maciej-czachurski/SMS/src/Sms.Web/Sms.Web.csproj
+dotnet run --project src/Sms.Web/Sms.Web.csproj
 ```
 
 ## Test
 
 ```bash
-dotnet test /tmp/workspace/maciej-czachurski/SMS/tests/Sms.Web.Tests/Sms.Web.Tests.csproj
+dotnet test tests/Sms.Web.Tests/Sms.Web.Tests.csproj
 ```
